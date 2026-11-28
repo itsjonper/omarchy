@@ -49,6 +49,7 @@ Item {
     root.filterText = ""
     root.selectedIndex = 0
     root.cursorActive = true
+    pointerGate.reset()
     root.rebuildDisplay()
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -91,6 +92,7 @@ Item {
   function select(delta) {
     var count = root.filteredEmojis.length
     if (count === 0) return
+    pointerGate.reset()
     if (!cursorActive) {
       cursorActive = true
       selectedIndex = delta < 0 ? count - 1 : 0
@@ -103,6 +105,7 @@ Item {
   function selectRow(delta) {
     var count = root.filteredEmojis.length
     if (count === 0) return
+    pointerGate.reset()
     if (!cursorActive) {
       cursorActive = true
       selectedIndex = delta < 0 ? count - 1 : 0
@@ -119,6 +122,7 @@ Item {
   function selectPage(delta) {
     var count = root.filteredEmojis.length
     if (count === 0) return
+    pointerGate.reset()
     if (!cursorActive) {
       cursorActive = true
       selectedIndex = delta < 0 ? count - 1 : 0
@@ -134,10 +138,17 @@ Item {
   }
 
   function setFilter(nextFilter) {
+    pointerGate.reset()
     root.filterText = nextFilter
     root.selectedIndex = 0
     root.cursorActive = true
     root.rebuildDisplay()
+  }
+
+  function selectFromPointer(index, item, mouse) {
+    if (!pointerGate.moved(item, mouse)) return
+    root.cursorActive = true
+    root.selectedIndex = index
   }
 
   function activateIndex(index) {
@@ -149,6 +160,11 @@ Item {
     if (!emoji) return
     root.dismiss()
     Quickshell.execDetached([root.omarchyPath + "/bin/omarchy-menu-emoji-insert", emoji])
+  }
+
+  PointerMoveGate {
+    id: pointerGate
+    referenceItem: card
   }
 
   FileView {
@@ -266,7 +282,21 @@ Item {
             cellHeight: root.cellHeight
             boundsBehavior: Flickable.StopAtBounds
 
+            WheelHandler {
+              acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+              target: null
+              onWheel: function(event) {
+                var delta = event.pixelDelta.y * Style.touchpadScrollFactor || event.angleDelta.y / 120 * root.cellHeight * 3
+                if (delta === 0) return
+                pointerGate.reset()
+                var bottom = resultGrid.originY + Math.max(0, resultGrid.contentHeight - resultGrid.height)
+                resultGrid.contentY = Math.max(resultGrid.originY, Math.min(bottom, resultGrid.contentY - delta))
+                event.accepted = true
+              }
+            }
+
             delegate: Rectangle {
+              id: cell
               required property int index
               required property var modelData
 
@@ -292,9 +322,8 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onContainsMouseChanged: if (containsMouse) {
-                  root.cursorActive = true
-                  root.selectedIndex = index
+                onPositionChanged: function(mouse) {
+                  root.selectFromPointer(index, cell, mouse)
                 }
                 onClicked: {
                   root.cursorActive = true
