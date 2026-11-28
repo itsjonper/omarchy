@@ -57,7 +57,17 @@ case $command in
     fi
     ;;
   sleep)
-    /usr/bin/sleep 0.3
+    if [[ $1 == "0.45" ]]; then
+      /usr/bin/sleep 0.02
+      touch "$CALL_LOG.fade"
+    else
+      /usr/bin/sleep 0.3
+    fi
+    ;;
+  omarchy-shell)
+    if [[ $1 == "shell" && $2 == "showShutdownCover" && ${SHUTDOWN_COVER_FADE:-false} == "true" ]]; then
+      echo "fade"
+    fi
     ;;
   omarchy-notification-send)
     [[ ${FAIL_NOTIFICATION:-false} != "true" ]] || exit 42
@@ -119,6 +129,12 @@ for action in reboot logout; do
   grep -q "^omarchy-notification-send -u critical ${action^} failed " "$CALL_LOG" || fail "$action reports a rejected exit request"
   ! grep -q '^omarchy-osd ' "$CALL_LOG" || fail "$action shows no OSD when the exit is rejected quickly"
   grep -q '^omarchy-shell -q osd close$' "$CALL_LOG" || fail "$action closes its OSD when the exit is rejected"
+  if [[ $action == "logout" ]]; then
+    ! grep -q 'showShutdownCover\|hideShutdownCover' "$CALL_LOG" || fail "logout does not show or hide the shutdown cover"
+  else
+    grep -q '^omarchy-shell shell showShutdownCover$' "$CALL_LOG" || fail "$action shows the shutdown cover"
+    grep -q '^omarchy-shell -q shell hideShutdownCover$' "$CALL_LOG" || fail "$action hides the shutdown cover when the exit is rejected"
+  fi
   pass "$action waits outside the launching terminal and delays its OSD"
 done
 
@@ -231,8 +247,12 @@ if FIRMWARE_SETUP=no bash "$CALL_LOG.worker"; then
   fail "firmware reboot fails without firmware setup support"
 fi
 ! grep -q 'omarchy-hyprland-window-close-all' "$CALL_LOG" || fail "unsupported firmware reboot leaves applications open"
+! grep -q 'showShutdownCover' "$CALL_LOG" || fail "unsupported firmware reboot never shows the shutdown cover"
 grep -q '^omarchy-notification-send -u critical Reboot to BIOS failed ' "$CALL_LOG" || fail "unsupported firmware reboot is reported"
 : >"$call_log"
-FIRMWARE_SETUP=yes bash "$CALL_LOG.worker" || fail "supported firmware reboot succeeds"
+rm -f "$CALL_LOG.fade"
+FIRMWARE_SETUP=yes SHUTDOWN_COVER_FADE=true bash "$CALL_LOG.worker" || fail "supported firmware reboot succeeds"
+grep -q '^omarchy-shell shell showShutdownCover$' "$CALL_LOG" || fail "firmware reboot shows the shutdown cover"
+[[ -f $CALL_LOG.fade ]] || fail "firmware reboot waits for the shutdown cover fade before rebooting"
 grep -q '^systemctl reboot --firmware-setup --no-wall$' "$CALL_LOG" || fail "firmware reboot asks for the firmware setup"
 pass "firmware reboot checks support before closing applications"

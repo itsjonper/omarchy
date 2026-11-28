@@ -75,12 +75,19 @@ exit_session() {
   { sleep 2; omarchy-osd -i "${action/firmware/reboot}" -m "$(exit_message)" -d 0; } &
   local osd_pid=$!
 
+  local cover_pid=""
   if [[ $action != "logout" ]]; then
     omarchy-state clear re*-required
+    if [[ $(omarchy-shell shell showShutdownCover 2>/dev/null) == "fade" ]]; then
+      sleep 0.45 &
+      cover_pid=$!
+    fi
   fi
 
   # Proceed as soon as apps exit, with a bound for unresponsive windows.
   timeout 2s omarchy-hyprland-window-close-all --wait
+  [[ -n $cover_pid ]] && wait "$cover_pid"
+
   if "${command[@]}"; then
     # The unit kills the delayed OSD when this script exits, so stay until the session goes down.
     wait "$osd_pid"
@@ -88,6 +95,9 @@ exit_session() {
     local status=$?
     kill "$osd_pid" 2>/dev/null
     omarchy-shell -q osd close
+    if [[ $action != "logout" ]]; then
+      omarchy-shell -q shell hideShutdownCover
+    fi
     return "$status"
   fi
 }
